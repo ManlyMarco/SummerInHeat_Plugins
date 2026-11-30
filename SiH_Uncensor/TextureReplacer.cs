@@ -77,7 +77,6 @@ namespace SiH_Uncensor
                         shaderName = material.shader.name;
                     }
 
-                    // VerColor_Body に加えて VerColor_Face も対象に含める（BD00_RGBA を共有しているため）
                     bool isBodyOrFaceColor = shaderName == "Miconisomi/ASE_Miconisomi_VerColor_Body" ||
                                              shaderName == "Miconisomi/ASE_Miconisomi_VerColor_Face";
 
@@ -86,13 +85,13 @@ namespace SiH_Uncensor
                                       isBodyOrFaceColor;
                     if (!validTarget) continue;
 
-                    // Body と Face の両方に同じ艶設定を適用して、境界の艶段差をなくす
+                    // ★ BD01 / FC01（Instance含む）の艶をさらに抑えて統一（マット寄りの自然な肌質）
                     if (isBodyOrFaceColor)
                     {
                         if (material.HasProperty("_Spe1"))
-                            material.SetFloat("_Spe1", 80f);
+                            material.SetFloat("_Spe1", 130f);
                         if (material.HasProperty("_RimAlpha"))
-                            material.SetFloat("_RimAlpha", 0.25f);
+                            material.SetFloat("_RimAlpha", 0.12f);
                     }
 
                     if (material.mainTexture != null)
@@ -108,9 +107,13 @@ namespace SiH_Uncensor
                     if (material.HasProperty("_ColorLayer"))
                     {
                         var colorLayer = material.GetTexture("_ColorLayer");
-                        if (colorLayer != null)
+                        string targetTexName = (material.name.StartsWith("BD01") || material.name.StartsWith("FC01"))
+                            ? "BD00_RGBA"
+                            : (colorLayer != null ? colorLayer.name : null);
+
+                        if (!string.IsNullOrEmpty(targetTexName))
                         {
-                            var customColorLayer = GetOrLoadReplacement(colorLayer.name);
+                            var customColorLayer = GetOrLoadReplacement(targetTexName);
                             if (customColorLayer != null && colorLayer != customColorLayer)
                             {
                                 material.SetTexture("_ColorLayer", customColorLayer);
@@ -130,7 +133,6 @@ namespace SiH_Uncensor
             _texLookup.TryGetValue(texName, out var replacement);
             if (!replacement)
             {
-                // ミップマップを無効(false)にして、細かい血管や粒子感がボケ潰れするのを防ぐ
                 replacement = new Texture2D(2, 2, TextureFormat.RGBA32, false, false);
                 replacement.LoadImage(File.ReadAllBytes(filePath));
                 replacement.name = texName;
