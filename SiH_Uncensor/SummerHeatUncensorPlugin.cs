@@ -1,7 +1,9 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Reflection.Emit;
+using System.Text;
 using BepInEx;
 using BepInEx.Logging;
 using HarmonyLib;
@@ -30,10 +32,24 @@ namespace SiH_Uncensor
 
             _enableOnStart = Config.Bind("General", "Enable uncensor on game start", true, "Change the 'Mosaic type' setting to OFF on every game start. Disable if you'd like to use a mosaic censor all the time.").Value;
 
+            // ★ 調査用：CustomDataInputCustomManager のメソッドとフィールド一覧をログ出力
+            DumpManagerMembers();
 
             TextureReplacer.ReloadReplacementImages(Info.Location);
 
             Harmony.CreateAndPatchAll(typeof(Hooks));
+        }
+
+        private static void DumpManagerMembers()
+        {
+            var type = typeof(CustomDataInputCustomManager);
+            var flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+
+            var methods = type.GetMethods(flags).Select(m => m.Name).Distinct();
+            Logger.Log(LogLevel.Info, "[MgrMethods] " + string.Join(", ", methods));
+
+            var fields = type.GetFields(flags).Select(f => $"{f.FieldType.Name}:{f.Name}");
+            Logger.Log(LogLevel.Info, "[MgrFields] " + string.Join(", ", fields));
         }
 
         private static class Hooks
@@ -42,28 +58,19 @@ namespace SiH_Uncensor
             [HarmonyPatch(typeof(SaveCheck), nameof(SaveCheck.Awake))]
             private static void SaveCheck_Awake_Postfix()
             {
-                // This is always false in the dmm version but not others for some reason
-                // Set to off to fix some ADV scenes still having the backside mosaic
                 ConfigClass.AnalMoza = false;
             }
 
             #region Mosaic on/off
             
-            /// <summary>
-            /// Replacing guy's textures and materials
-            /// </summary>
             [HarmonyPrefix]
             [HarmonyWrapSafe]
             [HarmonyPatch(typeof(CustomDataInputCustomManager_PC), nameof(CustomDataInputCustomManager_PC.UpdateMaterialID_Moza))]
             private static void UpdateMaterialID_Moza_Prefix(CustomDataInputCustomManager_PC __instance, Transform ___RootBone)
             {
                 TextureReplacer.ReplaceMaterialsAndTextures(___RootBone.GetComponentsInChildren<Renderer>(true));
-                // Afterwards MaterialChange_Moza.MatChange is called
             }
 
-            /// <summary>
-            /// The actual mosaic disabling for guys happens here
-            /// </summary>
             [HarmonyPostfix]
             [HarmonyWrapSafe]
             [HarmonyPatch(typeof(MaterialChange_Moza), nameof(MaterialChange_Moza.MatChange))]
@@ -77,7 +84,6 @@ namespace SiH_Uncensor
 
                 var overrideEye = __instance.GetComponent<OverrideEye>();
                 if (overrideEye != null) overrideEye.enabled = !isDecensor;
-                // Needs to be disabled since it forces enabled=true on the renderer (only seems to affect mob characters)
                 var bgBoxCollider = __instance.GetComponent<BgBoxCollider>();
                 if (bgBoxCollider != null) bgBoxCollider.enabled = !isDecensor;
 
@@ -85,9 +91,6 @@ namespace SiH_Uncensor
                 renderer.enabled = !isDecensor;
             }
 
-            /// <summary>
-            /// The actual mosaic disabling for girls happens here (for some reason heir controller uses a different way of handling it)
-            /// </summary>
             [HarmonyPrefix]
             [HarmonyWrapSafe]
             [HarmonyPatch(typeof(CustomDataInputCustomManager), nameof(CustomDataInputCustomManager.UpdateMaterialID))]
@@ -109,15 +112,11 @@ namespace SiH_Uncensor
                         renderer.sharedMaterials = ___AssetBundleSystem.GetMaterial(mpd.MatsNameList[ID].Mats);
                 }
 
-                // マテリアルを割り当て終わった後にテクスチャと艶設定を適用
                 TextureReplacer.ReplaceMaterialsAndTextures(__instance.RootBone.GetComponentsInChildren<Renderer>(true));
 
                 return false;
             }
 
-            /// <summary>
-            /// 裸切り替え・衣装更新（UpdateMeshShow）の後にも太もも(SX00_01_leg)等へ確実に再適用する
-            /// </summary>
             [HarmonyPostfix]
             [HarmonyWrapSafe]
             [HarmonyPatch(typeof(CustomDataInputCustomManager), nameof(CustomDataInputCustomManager.UpdateMeshShow))]
@@ -145,11 +144,6 @@ namespace SiH_Uncensor
                 TextureReplacer.ReplaceMaterialsAndTextures(xrayWindow.GetComponentsInChildren<Renderer>(true));
             }
 
-            /// <summary>
-            /// Hacky fix for mob characters doing the wall position not being uncensored on map load.
-            /// Changing mosaic setting to OFF after the map is loaded fixes it but obviously isn't ideal.
-            /// Couldn't find the core issue, this works well enough.
-            /// </summary>
             [HarmonyPostfix]
             [HarmonyPatch(typeof(BG_Loader), nameof(BG_Loader.UpdateMaterialBG13_Body))]
             private static void OrgySceneMozaPostfix()
@@ -186,9 +180,6 @@ namespace SiH_Uncensor
                 ___HS_QS09.AddItem(NoMosaicStr);
             }
 
-            /// <summary>
-            /// Fix the setting getting clamped just before ConfigSetting.MosaicSetting is called
-            /// </summary>
             [HarmonyTranspiler]
             [HarmonyPatch(typeof(ConfigSetting), nameof(ConfigSetting.MosaicSetting_Conf))]
             [HarmonyPatch(typeof(ConfigSetting), nameof(ConfigSetting.MosaicSetting_Mini))]
