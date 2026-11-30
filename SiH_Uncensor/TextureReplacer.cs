@@ -44,17 +44,12 @@ namespace SiH_Uncensor
             SummerHeatUncensorPlugin.Logger.Log(LogLevel.Info, $"[SiH_Uncensor] Looking for replacements in: {_imagesPath} (Found {files.Length} files)");
         }
 
-        /// <summary>
-        /// スライダー値(0.0〜1.0)に応じて、0=極低光沢マット 〜 1=200相当の艶々(オイル光沢) まで連続変化させる
-        /// </summary>
         public static void ApplyBodyGloss(Material material, float slider01)
         {
             if (!material || material.shader == null) return;
             if (material.shader.name != "Miconisomi/ASE_Miconisomi_VerColor_Body") return;
 
-            // 念のため 0〜2.0 まで許容（他MODでスライダー上限を200に拡張している場合にも対応）
             float t = Mathf.Clamp(slider01, 0f, 2f);
-            // 前半(0〜0.5)はセミマット域を細かく調整でき、後半(0.5〜1.0)で200相当の艶々まで一気に伸びるカーブ
             float curve = Mathf.Pow(t, 1.6f);
 
             float spe1 = Mathf.Lerp(1500f, 120f, curve);
@@ -87,7 +82,8 @@ namespace SiH_Uncensor
         {
             if (!renderer) return;
 
-            var materials = renderer.materials;
+            // ★ sharedMaterials を維持しないとゲーム側の MatBodyList（ボディカラー・日焼け）と同期が切れる
+            var materials = renderer.sharedMaterials;
             if (materials == null) return;
 
             foreach (var material in materials)
