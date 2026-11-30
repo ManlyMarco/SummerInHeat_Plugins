@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection.Emit;
@@ -93,8 +93,6 @@ namespace SiH_Uncensor
             [HarmonyPatch(typeof(CustomDataInputCustomManager), nameof(CustomDataInputCustomManager.UpdateMaterialID))]
             private static bool UpdateMaterialID_Override(CustomDataInputCustomManager __instance, string[] MeshNames, int ID, AssetBundleSystem ___AssetBundleSystem)
             {
-                TextureReplacer.ReplaceMaterialsAndTextures(__instance.RootBone.GetComponentsInChildren<Renderer>(true));
-
                 foreach (Transform child in __instance.RootBone)
                 {
                     if (!MeshNames.Contains(child.name)) continue;
@@ -111,7 +109,24 @@ namespace SiH_Uncensor
                         renderer.sharedMaterials = ___AssetBundleSystem.GetMaterial(mpd.MatsNameList[ID].Mats);
                 }
 
+                // マテリアルを割り当て終わった後にテクスチャと艶設定を適用
+                TextureReplacer.ReplaceMaterialsAndTextures(__instance.RootBone.GetComponentsInChildren<Renderer>(true));
+
                 return false;
+            }
+
+            /// <summary>
+            /// 裸切り替え・衣装更新（UpdateMeshShow）の後にも太もも(SX00_01_leg)等へ確実に再適用する
+            /// </summary>
+            [HarmonyPostfix]
+            [HarmonyWrapSafe]
+            [HarmonyPatch(typeof(CustomDataInputCustomManager), nameof(CustomDataInputCustomManager.UpdateMeshShow))]
+            private static void UpdateMeshShow_Postfix(CustomDataInputCustomManager __instance)
+            {
+                if (__instance != null && __instance.RootBone != null)
+                {
+                    TextureReplacer.ReplaceMaterialsAndTextures(__instance.RootBone.GetComponentsInChildren<Renderer>(true));
+                }
             }
 
             private static void UpdateXrayMosaicState(Camera ___DanmenCamera)
