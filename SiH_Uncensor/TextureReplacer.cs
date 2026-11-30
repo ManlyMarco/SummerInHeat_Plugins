@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 using BepInEx;
 using BepInEx.Logging;
 using UnityEngine;
@@ -14,7 +13,6 @@ namespace SiH_Uncensor
         private static Dictionary<string, string> _pathLookup;
         private static Dictionary<string, Texture2D> _texLookup;
         private static Shader _replacementShader;
-        private static bool _dumpedBodyProps = false;
 
         private static Shader ReplacementShader
         {
@@ -84,18 +82,15 @@ namespace SiH_Uncensor
                                   shaderName == "Miconisomi/ASE_Miconisomi_VerColor_Body";
                 if (!validTarget) continue;
 
+                // ★ セミマット肌（完全マットとしっとりの中間）バランス調整
                 if (shaderName == "Miconisomi/ASE_Miconisomi_VerColor_Body")
                 {
-                    if (!_dumpedBodyProps)
-                    {
-                        _dumpedBodyProps = true;
-                        DumpShaderProperties(material);
-                    }
-
                     if (material.HasProperty("_Spe1"))
-                        material.SetFloat("_Spe1", 250f);
+                        material.SetFloat("_Spe1", 800f);
+                    if (material.HasProperty("_Spe2"))
+                        material.SetFloat("_Spe2", 28f);
                     if (material.HasProperty("_RimAlpha"))
-                        material.SetFloat("_RimAlpha", 0.04f);
+                        material.SetFloat("_RimAlpha", 0.22f);
                 }
 
                 if (material.mainTexture != null)
@@ -122,25 +117,6 @@ namespace SiH_Uncensor
                     }
                 }
             }
-        }
-
-        private static void DumpShaderProperties(Material mat)
-        {
-            var candidates = new List<string> {
-                "_Spe1", "_Spe2", "_SpeAlpha", "_SpePower", "_SpeColor", "_Specular", "_SpecColor",
-                "_Gloss", "_Glossiness", "_Smoothness", "_Metallic",
-                "_RimAlpha", "_RimPower", "_RimColor", "_RimLight",
-                "_Wet", "_Wetness", "_Oil", "_Sweat", "_Shade", "_Shadow"
-            };
-            var sb = new StringBuilder("[BodyProps] ");
-            foreach (var prop in candidates)
-            {
-                if (mat.HasProperty(prop))
-                {
-                    sb.Append($"{prop}={mat.GetFloat(prop):F3}, ");
-                }
-            }
-            SummerHeatUncensorPlugin.Logger.Log(LogLevel.Info, sb.ToString());
         }
 
         private static Texture2D GetOrLoadReplacement(string texName)
