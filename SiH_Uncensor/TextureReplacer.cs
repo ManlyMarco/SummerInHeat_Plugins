@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using BepInEx;
 using BepInEx.Logging;
 using UnityEngine;
@@ -13,6 +14,7 @@ namespace SiH_Uncensor
         private static Dictionary<string, string> _pathLookup;
         private static Dictionary<string, Texture2D> _texLookup;
         private static Shader _replacementShader;
+        private static bool _dumpedBodyProps = false;
 
         private static Shader ReplacementShader
         {
@@ -59,8 +61,6 @@ namespace SiH_Uncensor
         {
             if (!renderer) return;
 
-            // ★ sharedMaterials を直接書き換えるとゲーム側のボディカラー・水着跡制御が壊れるため、
-            //   renderer.materials（インスタンス側）のみを対象にする
             var materials = renderer.materials;
             if (materials == null) return;
 
@@ -76,15 +76,19 @@ namespace SiH_Uncensor
                     shaderName = material.shader.name;
                 }
 
-                // ★ 顔（VerColor_Face）は触らず、身体（VerColor_Body）のみ対象にする（タローマン発光防止）
                 var validTarget = shaderName == "Miconisomi/Danmen" || 
                                   shaderName.StartsWith("Miconisomi/ASE_Miconisomi_VerTex") ||
                                   shaderName == "Miconisomi/ASE_Miconisomi_VerColor_Body";
                 if (!validTarget) continue;
 
-                // ★ 艶をさらに落としたマット寄り設定
                 if (shaderName == "Miconisomi/ASE_Miconisomi_VerColor_Body")
                 {
+                    if (!_dumpedBodyProps)
+                    {
+                        _dumpedBodyProps = true;
+                        DumpShaderProperties(material);
+                    }
+
                     if (material.HasProperty("_Spe1"))
                         material.SetFloat("_Spe1", 250f);
                     if (material.HasProperty("_RimAlpha"))
@@ -101,8 +105,6 @@ namespace SiH_Uncensor
                     }
                 }
 
-                // ★ 元の _ColorLayer にテクスチャが割り当てられている場合のみ、同名ファイルで差し替える
-                //   （無条件の強制上書きをやめて、ボディカラーと水着跡の動作を維持）
                 if (material.HasProperty("_ColorLayer"))
                 {
                     var colorLayer = material.GetTexture("_ColorLayer");
@@ -117,6 +119,25 @@ namespace SiH_Uncensor
                     }
                 }
             }
+        }
+
+        private static void DumpShaderProperties(Material mat)
+        {
+            string[] candidates = {
+                "_Spe1", "_Spe2", "_SpeAlpha", "_SpePower", "_SpeColor", "_Specular", "_SpecColor",
+                "_Gloss", "_Glossiness", "_Smoothness", "_Metallic",
+                "_RimAlpha", "_RimPower", "_RimColor", "_RimLight",
+                "_Wet", "_Wetness", "_Oil", "_Sweat", "_Shade", "_Shadow"
+            };
+            var sb = new StringBuilder("[BodyProps] ");
+            foreach (var prop in candidates)
+            {
+                if (mat.HasProperty(prop))
+                {
+                    sb.Append($"{prop}={mat.GetFloat(prop):F3}, ");
+                }
+            }
+            SummerHeatUncensorPlugin.Logger.Log(LogLevel.Info, sb.ToString());
         }
 
         private static Texture2D GetOrLoadReplacement(string texName)
@@ -136,4 +157,3 @@ namespace SiH_Uncensor
             return replacement;
         }
     }
-}
