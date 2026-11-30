@@ -41,7 +41,7 @@ namespace SiH_Uncensor
             _pathLookup = files.ToDictionary(Path.GetFileNameWithoutExtension, x => x);
             _texLookup = new Dictionary<string, Texture2D>();
 
-            SummerHeatUncensorPlugin.Logger.Log(LogLevel.Debug, $"Found {files.Length} replacement images:\n{string.Join("\n", files)}");
+            SummerHeatUncensorPlugin.Logger.Log(LogLevel.Info, $"[SiH_Uncensor] Looking for replacements in: {_imagesPath} (Found {files.Length} files)\n{string.Join("\n", files)}");
         }
 
         public static void ReplaceMaterialsAndTextures(Renderer[] renderers)
@@ -51,7 +51,8 @@ namespace SiH_Uncensor
             foreach (var renderer in renderers)
                 ReplaceMaterialsAndTextures(renderer, ref hitsShd, ref hitsTex);
 
-            SummerHeatUncensorPlugin.Logger.Log(LogLevel.Debug, $"Replaced {hitsShd} shaders and {hitsTex} textures in {renderers.Length} renderers");
+            if (hitsShd > 0 || hitsTex > 0)
+                SummerHeatUncensorPlugin.Logger.Log(LogLevel.Info, $"[SiH_Uncensor] Replaced {hitsShd} shaders and {hitsTex} textures in {renderers.Length} renderers");
         }
 
         private static void ReplaceMaterialsAndTextures(Renderer renderer, ref int hitsShd, ref int hitsTex)
@@ -105,11 +106,15 @@ namespace SiH_Uncensor
                     var colorLayer = material.GetTexture("_ColorLayer");
                     if (colorLayer != null)
                     {
+                        if (material.name.Contains("BD01"))
+                            SummerHeatUncensorPlugin.Logger.Log(LogLevel.Info, $"[SiH_Uncensor] BD01 _ColorLayer name = '{colorLayer.name}'");
+
                         var customColorLayer = GetOrLoadReplacement(colorLayer.name);
                         if (customColorLayer != null && colorLayer != customColorLayer)
                         {
                             material.SetTexture("_ColorLayer", customColorLayer);
                             hitsTex++;
+                            SummerHeatUncensorPlugin.Logger.Log(LogLevel.Info, $"[SiH_Uncensor] Replaced _ColorLayer with {colorLayer.name}!");
                         }
                     }
                 }
