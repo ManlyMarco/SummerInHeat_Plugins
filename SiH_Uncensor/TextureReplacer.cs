@@ -77,7 +77,7 @@ namespace SiH_Uncensor
                         shaderName = material.shader.name;
                     }
 
-                    // ★ VerColor_Body に加えて VerColor_Face も対象に含める（BD00_RGBA を共有しているため）
+                    // VerColor_Body に加えて VerColor_Face も対象に含める（BD00_RGBA を共有しているため）
                     bool isBodyOrFaceColor = shaderName == "Miconisomi/ASE_Miconisomi_VerColor_Body" ||
                                              shaderName == "Miconisomi/ASE_Miconisomi_VerColor_Face";
 
@@ -86,7 +86,7 @@ namespace SiH_Uncensor
                                       isBodyOrFaceColor;
                     if (!validTarget) continue;
 
-                    // ★ Body と Face の両方に同じ艶設定を適用して、境界の艶段差をなくす
+                    // Body と Face の両方に同じ艶設定を適用して、境界の艶段差をなくす
                     if (isBodyOrFaceColor)
                     {
                         if (material.HasProperty("_Spe1"))
@@ -130,7 +130,7 @@ namespace SiH_Uncensor
             _texLookup.TryGetValue(texName, out var replacement);
             if (!replacement)
             {
-                // ★ ミップマップを無効(false)にして、細かい血管や粒子感がボケ潰れするのを防ぐ
+                // ミップマップを無効(false)にして、細かい血管や粒子感がボケ潰れするのを防ぐ
                 replacement = new Texture2D(2, 2, TextureFormat.RGBA32, false, false);
                 replacement.LoadImage(File.ReadAllBytes(filePath));
                 replacement.name = texName;
