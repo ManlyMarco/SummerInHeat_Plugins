@@ -13,6 +13,7 @@ namespace SiH_Uncensor
         private static Dictionary<string, string> _pathLookup;
         private static Dictionary<string, Texture2D> _texLookup;
         private static Shader _replacementShader;
+        private static HashSet<string> _loggedRenderers = new HashSet<string>();
 
         private static Shader ReplacementShader
         {
@@ -59,7 +60,6 @@ namespace SiH_Uncensor
         {
             if (!renderer) return;
 
-            // ★ sharedMaterials と materials の両方を対象にし、太ももから下や別メッシュの取り残しを防ぐ
             var targetLists = new List<Material[]>();
             if (renderer.sharedMaterials != null) targetLists.Add(renderer.sharedMaterials);
             if (renderer.materials != null) targetLists.Add(renderer.materials);
@@ -70,6 +70,18 @@ namespace SiH_Uncensor
                 {
                     if (!material) continue;
                     var shaderName = material.shader.name;
+
+                    // ★ 全レンダラーとマテリアル構成を1回ずつログ出力（太ももパーツの正体を特定するため）
+                    string logKey = $"{renderer.name}|{material.name}|{shaderName}";
+                    if (!_loggedRenderers.Contains(logKey))
+                    {
+                        _loggedRenderers.Add(logKey);
+                        string mainName = material.mainTexture ? $"{material.mainTexture.name}({material.mainTexture.width}x{material.mainTexture.height})" : "null";
+                        string colName = (material.HasProperty("_ColorLayer") && material.GetTexture("_ColorLayer"))
+                            ? $"{material.GetTexture("_ColorLayer").name}({material.GetTexture("_ColorLayer").width}x{material.GetTexture("_ColorLayer").height})"
+                            : "none";
+                        SummerHeatUncensorPlugin.Logger.Log(LogLevel.Info, $"[MeshScan] Obj='{renderer.name}' Mat='{material.name}' Shd='{shaderName}' Main={mainName} ColorLayer={colName}");
+                    }
 
                     if (shaderName == "Miconisomi/ASE_Miconisomi_VerTex_Moza")
                     {
@@ -83,16 +95,14 @@ namespace SiH_Uncensor
                                       shaderName == "Miconisomi/ASE_Miconisomi_VerColor_Body";
                     if (!validTarget) continue;
 
-                    // ★ 身体シェーダー（太もも〜足先含む全パーツ）の艶を均一に調整
                     if (shaderName == "Miconisomi/ASE_Miconisomi_VerColor_Body")
                     {
                         if (material.HasProperty("_Spe1"))
-                            material.SetFloat("_Spe1", 120f);
+                            material.SetFloat("_Spe1", 80f);
                         if (material.HasProperty("_RimAlpha"))
-                            material.SetFloat("_RimAlpha", 0.35f);
+                            material.SetFloat("_RimAlpha", 0.25f);
                     }
 
-                    // ★ 安全のため、差し替え対象は _MainTex と _ColorLayer のみに限定する
                     if (material.mainTexture != null)
                     {
                         var mainTex = GetOrLoadReplacement(material.mainTexture.name);
@@ -128,10 +138,11 @@ namespace SiH_Uncensor
             _texLookup.TryGetValue(texName, out var replacement);
             if (!replacement)
             {
-                replacement = new Texture2D(2, 2, TextureFormat.RGBA32, true, false);
+                // ★ ミップマップを無効(false)にして、細かい血管や粒子感がボケ潰れするのを防ぐ
+                replacement = new Texture2D(2, 2, TextureFormat.RGBA32, false, false);
                 replacement.LoadImage(File.ReadAllBytes(filePath));
                 replacement.name = texName;
-                replacement.Apply(true, false);
+                replacement.Apply(false, false);
                 _texLookup[texName] = replacement;
             }
             return replacement;
