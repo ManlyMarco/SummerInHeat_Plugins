@@ -36,3 +36,4 @@ jobs:
       uses: actions/upload-artifact@v4
       with:
         name: SiH_Uncensor_Build
+        path: bin/Uncensor/
