@@ -13,7 +13,6 @@ namespace SiH_Uncensor
         private static Dictionary<string, string> _pathLookup;
         private static Dictionary<string, Texture2D> _texLookup;
         private static Shader _replacementShader;
-        private static HashSet<string> _loggedRenderers = new HashSet<string>();
 
         private static Shader ReplacementShader
         {
@@ -71,18 +70,6 @@ namespace SiH_Uncensor
                     if (!material) continue;
                     var shaderName = material.shader.name;
 
-                    // ★ 全レンダラーとマテリアル構成を1回ずつログ出力（太ももパーツの正体を特定するため）
-                    string logKey = $"{renderer.name}|{material.name}|{shaderName}";
-                    if (!_loggedRenderers.Contains(logKey))
-                    {
-                        _loggedRenderers.Add(logKey);
-                        string mainName = material.mainTexture ? $"{material.mainTexture.name}({material.mainTexture.width}x{material.mainTexture.height})" : "null";
-                        string colName = (material.HasProperty("_ColorLayer") && material.GetTexture("_ColorLayer"))
-                            ? $"{material.GetTexture("_ColorLayer").name}({material.GetTexture("_ColorLayer").width}x{material.GetTexture("_ColorLayer").height})"
-                            : "none";
-                        SummerHeatUncensorPlugin.Logger.Log(LogLevel.Info, $"[MeshScan] Obj='{renderer.name}' Mat='{material.name}' Shd='{shaderName}' Main={mainName} ColorLayer={colName}");
-                    }
-
                     if (shaderName == "Miconisomi/ASE_Miconisomi_VerTex_Moza")
                     {
                         material.shader = ReplacementShader;
@@ -90,12 +77,17 @@ namespace SiH_Uncensor
                         shaderName = material.shader.name;
                     }
 
+                    // ★ VerColor_Body に加えて VerColor_Face も対象に含める（BD00_RGBA を共有しているため）
+                    bool isBodyOrFaceColor = shaderName == "Miconisomi/ASE_Miconisomi_VerColor_Body" ||
+                                             shaderName == "Miconisomi/ASE_Miconisomi_VerColor_Face";
+
                     var validTarget = shaderName == "Miconisomi/Danmen" || 
                                       shaderName.StartsWith("Miconisomi/ASE_Miconisomi_VerTex") ||
-                                      shaderName == "Miconisomi/ASE_Miconisomi_VerColor_Body";
+                                      isBodyOrFaceColor;
                     if (!validTarget) continue;
 
-                    if (shaderName == "Miconisomi/ASE_Miconisomi_VerColor_Body")
+                    // ★ Body と Face の両方に同じ艶設定を適用して、境界の艶段差をなくす
+                    if (isBodyOrFaceColor)
                     {
                         if (material.HasProperty("_Spe1"))
                             material.SetFloat("_Spe1", 80f);
