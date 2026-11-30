@@ -66,7 +66,7 @@ namespace SiH_Uncensor
             [HarmonyPostfix]
             [HarmonyWrapSafe]
             [HarmonyPatch(typeof(MaterialChange_Moza), nameof(MaterialChange_Moza.MatChange))]
-            private static void MaterialChange_Moza_MatChange_Postfix(MaterialChange_Moza __instance, bool ___RendeCheck, int ID, string List, bool b)
+            private static void MaterialChange_Moza_MatChange_Postfix(MaterialChange_Moza __instance, bool ___RendeCheck, int ID, string[] List, bool b)
             {
                 var run = List.Contains(__instance.name);
                 if (b) run = !run;
@@ -90,7 +90,7 @@ namespace SiH_Uncensor
             [HarmonyPrefix]
             [HarmonyWrapSafe]
             [HarmonyPatch(typeof(CustomDataInputCustomManager), nameof(CustomDataInputCustomManager.UpdateMaterialID))]
-            private static bool UpdateMaterialID_Override(CustomDataInputCustomManager __instance, string MeshNames, int ID, AssetBundleSystem ___AssetBundleSystem)
+            private static bool UpdateMaterialID_Override(CustomDataInputCustomManager __instance, string[] MeshNames, int ID, AssetBundleSystem ___AssetBundleSystem)
             {
                 foreach (Transform child in __instance.RootBone)
                 {
@@ -149,28 +149,12 @@ namespace SiH_Uncensor
                 {
                     foreach (var renderer in __instance.RootBone.GetComponentsInChildren<Renderer>(true))
                     {
-                        if (!renderer || renderer.materials == null) continue;
-                        foreach (var mat in renderer.materials)
+                        if (!renderer || renderer.sharedMaterials == null) continue;
+                        foreach (var mat in renderer.sharedMaterials)
                         {
                             TextureReplacer.ApplyBodyGloss(mat, __instance.BodySleGla);
                         }
                     }
-                }
-            }
-
-            /// <summary>
-            /// ボディカラー・日焼け（水着跡）変更時にもリアルタイムでテクスチャと光沢を維持する
-            /// </summary>
-            [HarmonyPostfix]
-            [HarmonyWrapSafe]
-            [HarmonyPatch(typeof(CustomDataInputCustomManager), nameof(CustomDataInputCustomManager.UpdataBodyMaterialColor))]
-            [HarmonyPatch(typeof(CustomDataInputCustomManager), nameof(CustomDataInputCustomManager.UpdataBodySunTanMaterialColor))]
-            [HarmonyPatch(typeof(CustomDataInputCustomManager), nameof(CustomDataInputCustomManager.UpdataSunTanMaterial))]
-            private static void UpdataBodyColorAndTan_Postfix(CustomDataInputCustomManager __instance)
-            {
-                if (__instance != null && __instance.RootBone != null)
-                {
-                    TextureReplacer.ReplaceMaterialsAndTextures(__instance.RootBone.GetComponentsInChildren<Renderer>(true), __instance.BodySleGla);
                 }
             }
 
@@ -244,6 +228,7 @@ namespace SiH_Uncensor
                                                             CodeInstruction.Call(typeof(Hooks), nameof(MosaicSettingHelper)))
                                                     .Instructions();
             }
+
             private static void MosaicSettingHelper(string text)
             {
                 if (text == NoMosaicStr)
