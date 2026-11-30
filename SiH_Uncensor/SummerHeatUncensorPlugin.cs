@@ -1,9 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using System.Reflection.Emit;
-using System.Text;
 using BepInEx;
 using BepInEx.Logging;
 using HarmonyLib;
@@ -32,24 +30,9 @@ namespace SiH_Uncensor
 
             _enableOnStart = Config.Bind("General", "Enable uncensor on game start", true, "Change the 'Mosaic type' setting to OFF on every game start. Disable if you'd like to use a mosaic censor all the time.").Value;
 
-            // ★ 調査用：CustomDataInputCustomManager のメソッドとフィールド一覧をログ出力
-            DumpManagerMembers();
-
             TextureReplacer.ReloadReplacementImages(Info.Location);
 
             Harmony.CreateAndPatchAll(typeof(Hooks));
-        }
-
-        private static void DumpManagerMembers()
-        {
-            var type = typeof(CustomDataInputCustomManager);
-            var flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
-
-            var methods = type.GetMethods(flags).Select(m => m.Name).Distinct();
-            Logger.Log(LogLevel.Info, "[MgrMethods] " + string.Join(", ", methods));
-
-            var fields = type.GetFields(flags).Select(f => $"{f.FieldType.Name}:{f.Name}");
-            Logger.Log(LogLevel.Info, "[MgrFields] " + string.Join(", ", fields));
         }
 
         private static class Hooks
@@ -58,23 +41,32 @@ namespace SiH_Uncensor
             [HarmonyPatch(typeof(SaveCheck), nameof(SaveCheck.Awake))]
             private static void SaveCheck_Awake_Postfix()
             {
+                // This is always false in the dmm version but not others for some reason
+                // Set to off to fix some ADV scenes still having the backside mosaic
                 ConfigClass.AnalMoza = false;
             }
 
             #region Mosaic on/off
-            
+
+            /// <summary>
+            /// Replacing guy's textures and materials
+            /// </summary>
             [HarmonyPrefix]
             [HarmonyWrapSafe]
             [HarmonyPatch(typeof(CustomDataInputCustomManager_PC), nameof(CustomDataInputCustomManager_PC.UpdateMaterialID_Moza))]
             private static void UpdateMaterialID_Moza_Prefix(CustomDataInputCustomManager_PC __instance, Transform ___RootBone)
             {
                 TextureReplacer.ReplaceMaterialsAndTextures(___RootBone.GetComponentsInChildren<Renderer>(true));
+                // Afterwards MaterialChange_Moza.MatChange is called
             }
 
+            /// <summary>
+            /// The actual mosaic disabling for guys happens here
+            /// </summary>
             [HarmonyPostfix]
             [HarmonyWrapSafe]
             [HarmonyPatch(typeof(MaterialChange_Moza), nameof(MaterialChange_Moza.MatChange))]
-            private static void MaterialChange_Moza_MatChange_Postfix(MaterialChange_Moza __instance, bool ___RendeCheck, int ID, string[] List, bool b)
+            private static void MaterialChange_Moza_MatChange_Postfix(MaterialChange_Moza __instance, bool ___RendeCheck, int ID, string List, bool b)
             {
                 var run = List.Contains(__instance.name);
                 if (b) run = !run;
@@ -84,6 +76,7 @@ namespace SiH_Uncensor
 
                 var overrideEye = __instance.GetComponent<OverrideEye>();
                 if (overrideEye != null) overrideEye.enabled = !isDecensor;
+                // Needs to be disabled since it forces enabled=true on the renderer (only seems to affect mob characters)
                 var bgBoxCollider = __instance.GetComponent<BgBoxCollider>();
                 if (bgBoxCollider != null) bgBoxCollider.enabled = !isDecensor;
 
@@ -91,10 +84,13 @@ namespace SiH_Uncensor
                 renderer.enabled = !isDecensor;
             }
 
+            /// <summary>
+            /// The actual mosaic disabling for girls happens here (for some reason heir controller uses a different way of handling it)
+            /// </summary>
             [HarmonyPrefix]
             [HarmonyWrapSafe]
             [HarmonyPatch(typeof(CustomDataInputCustomManager), nameof(CustomDataInputCustomManager.UpdateMaterialID))]
-            private static bool UpdateMaterialID_Override(CustomDataInputCustomManager __instance, string[] MeshNames, int ID, AssetBundleSystem ___AssetBundleSystem)
+            private static bool UpdateMaterialID_Override(CustomDataInputCustomManager __instance, string MeshNames, int ID, AssetBundleSystem ___AssetBundleSystem)
             {
                 foreach (Transform child in __instance.RootBone)
                 {
@@ -112,11 +108,14 @@ namespace SiH_Uncensor
                         renderer.sharedMaterials = ___AssetBundleSystem.GetMaterial(mpd.MatsNameList[ID].Mats);
                 }
 
-                TextureReplacer.ReplaceMaterialsAndTextures(__instance.RootBone.GetComponentsInChildren<Renderer>(true));
+                TextureReplacer.ReplaceMaterialsAndTextures(__instance.RootBone.GetComponentsInChildren<Renderer>(true), __instance.BodySleGla);
 
                 return false;
             }
 
+            /// <summary>
+            /// 裸切り替え・衣装更新（UpdateMeshShow）の後にも太もも(SX00_01_leg)等へ確実に再適用する
+            /// </summary>
             [HarmonyPostfix]
             [HarmonyWrapSafe]
             [HarmonyPatch(typeof(CustomDataInputCustomManager), nameof(CustomDataInputCustomManager.UpdateMeshShow))]
@@ -124,7 +123,54 @@ namespace SiH_Uncensor
             {
                 if (__instance != null && __instance.RootBone != null)
                 {
-                    TextureReplacer.ReplaceMaterialsAndTextures(__instance.RootBone.GetComponentsInChildren<Renderer>(true));
+                    TextureReplacer.ReplaceMaterialsAndTextures(__instance.RootBone.GetComponentsInChildren<Renderer>(true), __instance.BodySleGla);
+                }
+            }
+
+            /// <summary>
+            /// 「肌の光沢スライダー」操作時（UpdataBodySpecular）に、低い艶をベースとしたカーブへ即時反映する
+            /// </summary>
+            [HarmonyPostfix]
+            [HarmonyWrapSafe]
+            [HarmonyPatch(typeof(CustomDataInputCustomManager), nameof(CustomDataInputCustomManager.UpdataBodySpecular))]
+            private static void UpdataBodySpecular_Postfix(CustomDataInputCustomManager __instance)
+            {
+                if (__instance == null) return;
+
+                if (__instance.MatBodyList != null)
+                {
+                    foreach (var mat in __instance.MatBodyList)
+                    {
+                        TextureReplacer.ApplyBodyGloss(mat, __instance.BodySleGla);
+                    }
+                }
+
+                if (__instance.RootBone != null)
+                {
+                    foreach (var renderer in __instance.RootBone.GetComponentsInChildren<Renderer>(true))
+                    {
+                        if (!renderer || renderer.materials == null) continue;
+                        foreach (var mat in renderer.materials)
+                        {
+                            TextureReplacer.ApplyBodyGloss(mat, __instance.BodySleGla);
+                        }
+                    }
+                }
+            }
+
+            /// <summary>
+            /// ボディカラー・日焼け（水着跡）変更時にもリアルタイムでテクスチャと光沢を維持する
+            /// </summary>
+            [HarmonyPostfix]
+            [HarmonyWrapSafe]
+            [HarmonyPatch(typeof(CustomDataInputCustomManager), nameof(CustomDataInputCustomManager.UpdataBodyMaterialColor))]
+            [HarmonyPatch(typeof(CustomDataInputCustomManager), nameof(CustomDataInputCustomManager.UpdataBodySunTanMaterialColor))]
+            [HarmonyPatch(typeof(CustomDataInputCustomManager), nameof(CustomDataInputCustomManager.UpdataSunTanMaterial))]
+            private static void UpdataBodyColorAndTan_Postfix(CustomDataInputCustomManager __instance)
+            {
+                if (__instance != null && __instance.RootBone != null)
+                {
+                    TextureReplacer.ReplaceMaterialsAndTextures(__instance.RootBone.GetComponentsInChildren<Renderer>(true), __instance.BodySleGla);
                 }
             }
 
@@ -138,12 +184,16 @@ namespace SiH_Uncensor
                 {
                     if (child.name.Contains("moza"))
                         child.gameObject.SetActive(mosaicEnabled);
-
                 }
 
                 TextureReplacer.ReplaceMaterialsAndTextures(xrayWindow.GetComponentsInChildren<Renderer>(true));
             }
 
+            /// <summary>
+            /// Hacky fix for mob characters doing the wall position not being uncensored on map load.
+            /// Changing mosaic setting to OFF after the map is loaded fixes it but obviously isn't ideal.
+            /// Couldn't find the core issue, this works well enough.
+            /// </summary>
             [HarmonyPostfix]
             [HarmonyPatch(typeof(BG_Loader), nameof(BG_Loader.UpdateMaterialBG13_Body))]
             private static void OrgySceneMozaPostfix()
@@ -180,6 +230,9 @@ namespace SiH_Uncensor
                 ___HS_QS09.AddItem(NoMosaicStr);
             }
 
+            /// <summary>
+            /// Fix the setting getting clamped just before ConfigSetting.MosaicSetting is called
+            /// </summary>
             [HarmonyTranspiler]
             [HarmonyPatch(typeof(ConfigSetting), nameof(ConfigSetting.MosaicSetting_Conf))]
             [HarmonyPatch(typeof(ConfigSetting), nameof(ConfigSetting.MosaicSetting_Mini))]
