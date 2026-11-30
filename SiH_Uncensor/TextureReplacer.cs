@@ -51,48 +51,58 @@ namespace SiH_Uncensor
             SummerHeatUncensorPlugin.Logger.Log(LogLevel.Debug, $"Replaced {hitsShd} shaders and {hitsTex} textures in {renderers.Length} renderers");
         }
 
-        //private static void ReplaceMaterialsAndTextures(Renderer renderer)
-        //{
-        //    int hitsShd = 0, hitsTex = 0;
-        //    ReplaceMaterialsAndTextures(renderer, ref hitsShd, ref hitsTex);
-        //
-        //    SummerHeatUncensorPlugin.Logger.Log(LogLevel.Debug, $"Renderer={renderer} -> replaced shader={(hitsShd == 0 ? "No" : "Yes")} texture={(hitsTex == 0 ? "No" : "Yes")}");
-        //}
-
         private static void ReplaceMaterialsAndTextures(Renderer renderer, ref int hitsShd, ref int hitsTex)
         {
             if (!renderer) return;
 
-            var material = renderer.sharedMaterial ?? renderer.material;
-            if (!material) return;
-            var shaderName = material.shader.name;
-            if (shaderName == "Miconisomi/ASE_Miconisomi_VerTex_Moza")
-            {
-                material.shader = ReplacementShader;
-                hitsShd++;
-            }
+            var materials = renderer.sharedMaterials;
+            if (materials == null) return;
 
-            var validTarget = shaderName == "Miconisomi/Danmen" || // xray window
-                              shaderName.StartsWith("Miconisomi/ASE_Miconisomi_VerTex"); // characters
-            if (!validTarget) return;
-
-            var mainTexture = material.mainTexture;
-            if (!mainTexture) return;
-            var mainTextureName = mainTexture.name;
-            if (_pathLookup.TryGetValue(mainTextureName, out var bytes))
+            foreach (var material in materials)
             {
-                _texLookup.TryGetValue(mainTextureName, out var replacement);
-                if (!replacement)
+                if (!material) continue;
+                var shaderName = material.shader.name;
+
+                // 調査用ログ出力（全テクスチャスロットとテクスチャ名をログに書き出す）
+                var texPropNames = material.GetTexturePropertyNames();
+                foreach (var propName in texPropNames)
                 {
-                    replacement = new Texture2D(2, 2);
-                    replacement.LoadImage(File.ReadAllBytes(bytes));
-                    _texLookup[mainTextureName] = replacement;
+                    var tex = material.GetTexture(propName);
+                    if (tex != null)
+                    {
+                        SummerHeatUncensorPlugin.Logger.Log(LogLevel.Info, 
+                            $"[MatDump] Obj={renderer.name} | Mat={material.name} | Shader={shaderName} | Slot={propName} | TexName={tex.name} ({tex.width}x{tex.height})");
+                    }
                 }
 
-                if (material.mainTexture != replacement)
+                if (shaderName == "Miconisomi/ASE_Miconisomi_VerTex_Moza")
                 {
-                    material.mainTexture = replacement;
-                    hitsTex++;
+                    material.shader = ReplacementShader;
+                    hitsShd++;
+                }
+
+                var validTarget = shaderName == "Miconisomi/Danmen" || 
+                                  shaderName.StartsWith("Miconisomi/ASE_Miconisomi_VerTex");
+                if (!validTarget) continue;
+
+                var mainTexture = material.mainTexture;
+                if (!mainTexture) continue;
+                var mainTextureName = mainTexture.name;
+                if (_pathLookup.TryGetValue(mainTextureName, out var bytes))
+                {
+                    _texLookup.TryGetValue(mainTextureName, out var replacement);
+                    if (!replacement)
+                    {
+                        replacement = new Texture2D(2, 2);
+                        replacement.LoadImage(File.ReadAllBytes(bytes));
+                        _texLookup[mainTextureName] = replacement;
+                    }
+
+                    if (material.mainTexture != replacement)
+                    {
+                        material.mainTexture = replacement;
+                        hitsTex++;
+                    }
                 }
             }
         }
