@@ -4,6 +4,7 @@ using System.Linq;
 using BepInEx;
 using BepInEx.Logging;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace SiH_Uncensor
 {
@@ -13,6 +14,7 @@ namespace SiH_Uncensor
         private static Dictionary<string, string> _pathLookup;
         private static Dictionary<string, Texture2D> _texLookup;
         private static Shader _replacementShader;
+        private static bool _loggedBD01Props = false;
 
         private static Shader ReplacementShader
         {
@@ -41,7 +43,7 @@ namespace SiH_Uncensor
             _pathLookup = files.ToDictionary(Path.GetFileNameWithoutExtension, x => x);
             _texLookup = new Dictionary<string, Texture2D>();
 
-            SummerHeatUncensorPlugin.Logger.Log(LogLevel.Info, $"[SiH_Uncensor] Looking for replacements in: {_imagesPath} (Found {files.Length} files)\n{string.Join("\n", files)}");
+            SummerHeatUncensorPlugin.Logger.Log(LogLevel.Info, $"[SiH_Uncensor] Looking for replacements in: {_imagesPath} (Found {files.Length} files)");
         }
 
         public static void ReplaceMaterialsAndTextures(Renderer[] renderers)
@@ -59,7 +61,8 @@ namespace SiH_Uncensor
         {
             if (!renderer) return;
 
-            var materials = renderer.sharedMaterials;
+            // ★ sharedMaterials ではなく、実際に描画に使われるインスタンス化済みの materials を取得する
+            var materials = renderer.materials;
             if (materials == null) return;
 
             foreach (var material in materials)
@@ -78,6 +81,22 @@ namespace SiH_Uncensor
                             DumpTextureToPNG(tex, tex.name);
                         }
                     }
+
+                    // ★ 初回のみ BD01 の全Float/Rangeプロパティ（艶・光沢パラメーター）をログ出力
+                    if (!_loggedBD01Props)
+                    {
+                        _loggedBD01Props = true;
+                        var shader = material.shader;
+                        for (int i = 0; i < shader.GetPropertyCount(); i++)
+                        {
+                            var pType = shader.GetPropertyType(i);
+                            if (pType == ShaderPropertyType.Float || pType == ShaderPropertyType.Range)
+                            {
+                                string pName = shader.GetPropertyName(i);
+                                SummerHeatUncensorPlugin.Logger.Log(LogLevel.Info, $"[BD01 Prop] {pName} = {material.GetFloat(pName)}");
+                            }
+                        }
+                    }
                 }
 
                 if (shaderName == "Miconisomi/ASE_Miconisomi_VerTex_Moza")
@@ -91,30 +110,19 @@ namespace SiH_Uncensor
                                   shaderName == "Miconisomi/ASE_Miconisomi_VerColor_Body";
                 if (!validTarget) continue;
 
-                if (material.mainTexture != null)
+                // ★ 全テクスチャスロット（_MainTex, _ColorLayer 等）をまとめて自動差し替え
+                foreach (var propName in material.GetTexturePropertyNames())
                 {
-                    var mainTex = GetOrLoadReplacement(material.mainTexture.name);
-                    if (mainTex != null && material.mainTexture != mainTex)
+                    var currentTex = material.GetTexture(propName);
+                    if (currentTex != null)
                     {
-                        material.mainTexture = mainTex;
-                        hitsTex++;
-                    }
-                }
-
-                if (material.HasProperty("_ColorLayer"))
-                {
-                    var colorLayer = material.GetTexture("_ColorLayer");
-                    if (colorLayer != null)
-                    {
-                        if (material.name.Contains("BD01"))
-                            SummerHeatUncensorPlugin.Logger.Log(LogLevel.Info, $"[SiH_Uncensor] BD01 _ColorLayer name = '{colorLayer.name}'");
-
-                        var customColorLayer = GetOrLoadReplacement(colorLayer.name);
-                        if (customColorLayer != null && colorLayer != customColorLayer)
+                        var replacementTex = GetOrLoadReplacement(currentTex.name);
+                        if (replacementTex != null && currentTex != replacementTex)
                         {
-                            material.SetTexture("_ColorLayer", customColorLayer);
+                            material.SetTexture(propName, replacementTex);
                             hitsTex++;
-                            SummerHeatUncensorPlugin.Logger.Log(LogLevel.Info, $"[SiH_Uncensor] Replaced _ColorLayer with {colorLayer.name}!");
+                            if (material.name.Contains("BD01"))
+                                SummerHeatUncensorPlugin.Logger.Log(LogLevel.Info, $"[SiH_Uncensor] Replaced BD01 {propName} with {currentTex.name}!");
                         }
                     }
                 }
@@ -129,9 +137,11 @@ namespace SiH_Uncensor
             _texLookup.TryGetValue(texName, out var replacement);
             if (!replacement)
             {
-                replacement = new Texture2D(2, 2);
+                // ★ ミップマップ有効(true)・sRGB(false)で生成し、元のテクスチャと同じ扱いにする
+                replacement = new Texture2D(2, 2, TextureFormat.RGBA32, true, false);
                 replacement.LoadImage(File.ReadAllBytes(filePath));
                 replacement.name = texName;
+                replacement.Apply(true, false);
                 _texLookup[texName] = replacement;
             }
             return replacement;
