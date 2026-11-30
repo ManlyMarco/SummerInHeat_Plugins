@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using BepInEx;
@@ -34,6 +34,9 @@ namespace SiH_Uncensor
                 _imagesPath = Paths.PluginPath;
             _imagesPath = Path.Combine(_imagesPath, "replacements");
 
+            if (!Directory.Exists(_imagesPath))
+                Directory.CreateDirectory(_imagesPath);
+
             var files = Directory.GetFiles(_imagesPath, "*.png", SearchOption.TopDirectoryOnly);
             _pathLookup = files.ToDictionary(Path.GetFileNameWithoutExtension, x => x);
             _texLookup = new Dictionary<string, Texture2D>();
@@ -63,15 +66,17 @@ namespace SiH_Uncensor
                 if (!material) continue;
                 var shaderName = material.shader.name;
 
-                // 調査用ログ出力（全テクスチャスロットとテクスチャ名をログに書き出す）
-                var texPropNames = material.GetTexturePropertyNames();
-                foreach (var propName in texPropNames)
+                // ★追加1: 身体用マテリアル(BD01)の元テクスチャを書き出す処理
+                if (material.name.Contains("BD01"))
                 {
-                    var tex = material.GetTexture(propName);
-                    if (tex != null)
+                    var texPropNames = material.GetTexturePropertyNames();
+                    foreach (var propName in texPropNames)
                     {
-                        SummerHeatUncensorPlugin.Logger.Log(LogLevel.Info, 
-                            $"[MatDump] Obj={renderer.name} | Mat={material.name} | Shader={shaderName} | Slot={propName} | TexName={tex.name} ({tex.width}x{tex.height})");
+                        var tex = material.GetTexture(propName);
+                        if (tex != null)
+                        {
+                            DumpTextureToPNG(tex, tex.name);
+                        }
                     }
                 }
 
@@ -81,30 +86,91 @@ namespace SiH_Uncensor
                     hitsShd++;
                 }
 
+                // ★変更2: Body用シェーダーも対象に追加
                 var validTarget = shaderName == "Miconisomi/Danmen" || 
-                                  shaderName.StartsWith("Miconisomi/ASE_Miconisomi_VerTex");
+                                  shaderName.StartsWith("Miconisomi/ASE_Miconisomi_VerTex") ||
+                                  shaderName == "Miconisomi/ASE_Miconisomi_VerColor_Body";
                 if (!validTarget) continue;
 
-                var mainTexture = material.mainTexture;
-                if (!mainTexture) continue;
-                var mainTextureName = mainTexture.name;
-                if (_pathLookup.TryGetValue(mainTextureName, out var bytes))
+                // 従来の mainTexture 差し替え
+                if (material.mainTexture != null)
                 {
-                    _texLookup.TryGetValue(mainTextureName, out var replacement);
-                    if (!replacement)
+                    var mainTex = GetOrLoadReplacement(material.mainTexture.name);
+                    if (mainTex != null && material.mainTexture != mainTex)
                     {
-                        replacement = new Texture2D(2, 2);
-                        replacement.LoadImage(File.ReadAllBytes(bytes));
-                        _texLookup[mainTextureName] = replacement;
-                    }
-
-                    if (material.mainTexture != replacement)
-                    {
-                        material.mainTexture = replacement;
+                        material.mainTexture = mainTex;
                         hitsTex++;
+                    }
+                }
+
+                // ★追加3: Body用シェーダーの _ColorLayer (BD00_RGBA) 差し替え
+                if (material.HasProperty("_ColorLayer"))
+                {
+                    var colorLayer = material.GetTexture("_ColorLayer");
+                    if (colorLayer != null)
+                    {
+                        var customColorLayer = GetOrLoadReplacement(colorLayer.name);
+                        if (customColorLayer != null && colorLayer != customColorLayer)
+                        {
+                            material.SetTexture("_ColorLayer", customColorLayer);
+                            hitsTex++;
+                        }
                     }
                 }
             }
         }
+
+        // replacementsフォルダから該当名のPNGを取得・キャッシュする共通処理
+        private static Texture2D GetOrLoadReplacement(string texName)
+        {
+            if (_pathLookup == null || !_pathLookup.TryGetValue(texName, out var filePath))
+                return null;
+
+            _texLookup.TryGetValue(texName, out var replacement);
+            if (!replacement)
+            {
+                replacement = new Texture2D(2, 2);
+                replacement.LoadImage(File.ReadAllBytes(filePath));
+                replacement.name = texName;
+                _texLookup[texName] = replacement;
+            }
+            return replacement;
+        }
+
+        // メモリ上のテクスチャをPNGとして保存する処理
+        private static void DumpTextureToPNG(Texture sourceTex, string fileName)
+        {
+            if (sourceTex == null || string.IsNullOrEmpty(fileName)) return;
+
+            string dumpDir = Path.Combine(Paths.PluginPath, "TextureDump");
+            if (!Directory.Exists(dumpDir)) Directory.CreateDirectory(dumpDir);
+
+            string fullPath = Path.Combine(dumpDir, fileName + ".png");
+            if (File.Exists(fullPath)) return; // すでに保存済みならスキップ
+
+            RenderTexture rt = RenderTexture.GetTemporary(
+                sourceTex.width,
+                sourceTex.height,
+                0,
+                RenderTextureFormat.ARGB32,
+                RenderTextureReadWrite.sRGB
+            );
+
+            Graphics.Blit(sourceTex, rt);
+            RenderTexture previous = RenderTexture.active;
+            RenderTexture.active = rt;
+
+            Texture2D readableTex = new Texture2D(sourceTex.width, sourceTex.height, TextureFormat.RGBA32, false);
+            readableTex.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
+            readableTex.Apply();
+
+            RenderTexture.active = previous;
+            RenderTexture.ReleaseTemporary(rt);
+
+            byte bytes = readableTex.EncodeToPNG();
+            File.WriteAllBytes(fullPath, bytes);
+            Object.Destroy(readableTex);
+
+            SummerHeatUncensorPlugin.Logger.Log(LogLevel.Info, $"[TextureDump] Saved: {fullPath}");
+        }
     }
-}
