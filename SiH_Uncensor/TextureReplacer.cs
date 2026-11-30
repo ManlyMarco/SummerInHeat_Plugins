@@ -66,7 +66,6 @@ namespace SiH_Uncensor
                 if (!material) continue;
                 var shaderName = material.shader.name;
 
-                // ★追加1: 身体用マテリアル(BD01)の元テクスチャを書き出す処理
                 if (material.name.Contains("BD01"))
                 {
                     var texPropNames = material.GetTexturePropertyNames();
@@ -86,13 +85,11 @@ namespace SiH_Uncensor
                     hitsShd++;
                 }
 
-                // ★変更2: Body用シェーダーも対象に追加
                 var validTarget = shaderName == "Miconisomi/Danmen" || 
                                   shaderName.StartsWith("Miconisomi/ASE_Miconisomi_VerTex") ||
                                   shaderName == "Miconisomi/ASE_Miconisomi_VerColor_Body";
                 if (!validTarget) continue;
 
-                // 従来の mainTexture 差し替え
                 if (material.mainTexture != null)
                 {
                     var mainTex = GetOrLoadReplacement(material.mainTexture.name);
@@ -103,7 +100,6 @@ namespace SiH_Uncensor
                     }
                 }
 
-                // ★追加3: Body用シェーダーの _ColorLayer (BD00_RGBA) 差し替え
                 if (material.HasProperty("_ColorLayer"))
                 {
                     var colorLayer = material.GetTexture("_ColorLayer");
@@ -120,7 +116,6 @@ namespace SiH_Uncensor
             }
         }
 
-        // replacementsフォルダから該当名のPNGを取得・キャッシュする共通処理
         private static Texture2D GetOrLoadReplacement(string texName)
         {
             if (_pathLookup == null || !_pathLookup.TryGetValue(texName, out var filePath))
@@ -137,7 +132,6 @@ namespace SiH_Uncensor
             return replacement;
         }
 
-        // メモリ上のテクスチャをPNGとして保存する処理
         private static void DumpTextureToPNG(Texture sourceTex, string fileName)
         {
             if (sourceTex == null || string.IsNullOrEmpty(fileName)) return;
@@ -146,7 +140,7 @@ namespace SiH_Uncensor
             if (!Directory.Exists(dumpDir)) Directory.CreateDirectory(dumpDir);
 
             string fullPath = Path.Combine(dumpDir, fileName + ".png");
-            if (File.Exists(fullPath)) return; // すでに保存済みならスキップ
+            if (File.Exists(fullPath)) return;
 
             RenderTexture rt = RenderTexture.GetTemporary(
                 sourceTex.width,
@@ -167,10 +161,11 @@ namespace SiH_Uncensor
             RenderTexture.active = previous;
             RenderTexture.ReleaseTemporary(rt);
 
-            byte bytes = readableTex.EncodeToPNG();
+            byte[] bytes = readableTex.EncodeToPNG();
             File.WriteAllBytes(fullPath, bytes);
             Object.Destroy(readableTex);
 
             SummerHeatUncensorPlugin.Logger.Log(LogLevel.Info, $"[TextureDump] Saved: {fullPath}");
         }
     }
+}
