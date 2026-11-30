@@ -4,7 +4,6 @@ using System.Linq;
 using BepInEx;
 using BepInEx.Logging;
 using UnityEngine;
-using UnityEngine.Rendering;
 
 namespace SiH_Uncensor
 {
@@ -14,7 +13,6 @@ namespace SiH_Uncensor
         private static Dictionary<string, string> _pathLookup;
         private static Dictionary<string, Texture2D> _texLookup;
         private static Shader _replacementShader;
-        private static bool _loggedBD01Props = false;
 
         private static Shader ReplacementShader
         {
@@ -61,68 +59,61 @@ namespace SiH_Uncensor
         {
             if (!renderer) return;
 
-            // ★ sharedMaterials ではなく、実際に描画に使われるインスタンス化済みの materials を取得する
-            var materials = renderer.materials;
-            if (materials == null) return;
+            // ★ sharedMaterials と materials の両方を対象にし、太ももから下や別メッシュの取り残しを防ぐ
+            var targetLists = new List<Material[]>();
+            if (renderer.sharedMaterials != null) targetLists.Add(renderer.sharedMaterials);
+            if (renderer.materials != null) targetLists.Add(renderer.materials);
 
-            foreach (var material in materials)
+            foreach (var materials in targetLists)
             {
-                if (!material) continue;
-                var shaderName = material.shader.name;
-
-                if (material.name.Contains("BD01"))
+                foreach (var material in materials)
                 {
-                    var texPropNames = material.GetTexturePropertyNames();
-                    foreach (var propName in texPropNames)
+                    if (!material) continue;
+                    var shaderName = material.shader.name;
+
+                    if (shaderName == "Miconisomi/ASE_Miconisomi_VerTex_Moza")
                     {
-                        var tex = material.GetTexture(propName);
-                        if (tex != null)
-                        {
-                            DumpTextureToPNG(tex, tex.name);
-                        }
+                        material.shader = ReplacementShader;
+                        hitsShd++;
+                        shaderName = material.shader.name;
                     }
 
-                    // ★ 初回のみ BD01 の全Float/Rangeプロパティ（艶・光沢パラメーター）をログ出力
-                    if (!_loggedBD01Props)
+                    var validTarget = shaderName == "Miconisomi/Danmen" || 
+                                      shaderName.StartsWith("Miconisomi/ASE_Miconisomi_VerTex") ||
+                                      shaderName == "Miconisomi/ASE_Miconisomi_VerColor_Body";
+                    if (!validTarget) continue;
+
+                    // ★ 身体シェーダー（太もも〜足先含む全パーツ）の艶を均一に調整
+                    if (shaderName == "Miconisomi/ASE_Miconisomi_VerColor_Body")
                     {
-                        _loggedBD01Props = true;
-                        var shader = material.shader;
-                        for (int i = 0; i < shader.GetPropertyCount(); i++)
-                        {
-                            var pType = shader.GetPropertyType(i);
-                            if (pType == ShaderPropertyType.Float || pType == ShaderPropertyType.Range)
-                            {
-                                string pName = shader.GetPropertyName(i);
-                                SummerHeatUncensorPlugin.Logger.Log(LogLevel.Info, $"[BD01 Prop] {pName} = {material.GetFloat(pName)}");
-                            }
-                        }
+                        if (material.HasProperty("_Spe1"))
+                            material.SetFloat("_Spe1", 120f);
+                        if (material.HasProperty("_RimAlpha"))
+                            material.SetFloat("_RimAlpha", 0.35f);
                     }
-                }
 
-                if (shaderName == "Miconisomi/ASE_Miconisomi_VerTex_Moza")
-                {
-                    material.shader = ReplacementShader;
-                    hitsShd++;
-                }
-
-                var validTarget = shaderName == "Miconisomi/Danmen" || 
-                                  shaderName.StartsWith("Miconisomi/ASE_Miconisomi_VerTex") ||
-                                  shaderName == "Miconisomi/ASE_Miconisomi_VerColor_Body";
-                if (!validTarget) continue;
-
-                // ★ 全テクスチャスロット（_MainTex, _ColorLayer 等）をまとめて自動差し替え
-                foreach (var propName in material.GetTexturePropertyNames())
-                {
-                    var currentTex = material.GetTexture(propName);
-                    if (currentTex != null)
+                    // ★ 安全のため、差し替え対象は _MainTex と _ColorLayer のみに限定する
+                    if (material.mainTexture != null)
                     {
-                        var replacementTex = GetOrLoadReplacement(currentTex.name);
-                        if (replacementTex != null && currentTex != replacementTex)
+                        var mainTex = GetOrLoadReplacement(material.mainTexture.name);
+                        if (mainTex != null && material.mainTexture != mainTex)
                         {
-                            material.SetTexture(propName, replacementTex);
+                            material.mainTexture = mainTex;
                             hitsTex++;
-                            if (material.name.Contains("BD01"))
-                                SummerHeatUncensorPlugin.Logger.Log(LogLevel.Info, $"[SiH_Uncensor] Replaced BD01 {propName} with {currentTex.name}!");
+                        }
+                    }
+
+                    if (material.HasProperty("_ColorLayer"))
+                    {
+                        var colorLayer = material.GetTexture("_ColorLayer");
+                        if (colorLayer != null)
+                        {
+                            var customColorLayer = GetOrLoadReplacement(colorLayer.name);
+                            if (customColorLayer != null && colorLayer != customColorLayer)
+                            {
+                                material.SetTexture("_ColorLayer", customColorLayer);
+                                hitsTex++;
+                            }
                         }
                     }
                 }
@@ -137,7 +128,6 @@ namespace SiH_Uncensor
             _texLookup.TryGetValue(texName, out var replacement);
             if (!replacement)
             {
-                // ★ ミップマップ有効(true)・sRGB(false)で生成し、元のテクスチャと同じ扱いにする
                 replacement = new Texture2D(2, 2, TextureFormat.RGBA32, true, false);
                 replacement.LoadImage(File.ReadAllBytes(filePath));
                 replacement.name = texName;
@@ -145,42 +135,6 @@ namespace SiH_Uncensor
                 _texLookup[texName] = replacement;
             }
             return replacement;
-        }
-
-        private static void DumpTextureToPNG(Texture sourceTex, string fileName)
-        {
-            if (sourceTex == null || string.IsNullOrEmpty(fileName)) return;
-
-            string dumpDir = Path.Combine(Paths.PluginPath, "TextureDump");
-            if (!Directory.Exists(dumpDir)) Directory.CreateDirectory(dumpDir);
-
-            string fullPath = Path.Combine(dumpDir, fileName + ".png");
-            if (File.Exists(fullPath)) return;
-
-            RenderTexture rt = RenderTexture.GetTemporary(
-                sourceTex.width,
-                sourceTex.height,
-                0,
-                RenderTextureFormat.ARGB32,
-                RenderTextureReadWrite.sRGB
-            );
-
-            Graphics.Blit(sourceTex, rt);
-            RenderTexture previous = RenderTexture.active;
-            RenderTexture.active = rt;
-
-            Texture2D readableTex = new Texture2D(sourceTex.width, sourceTex.height, TextureFormat.RGBA32, false);
-            readableTex.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
-            readableTex.Apply();
-
-            RenderTexture.active = previous;
-            RenderTexture.ReleaseTemporary(rt);
-
-            byte[] bytes = readableTex.EncodeToPNG();
-            File.WriteAllBytes(fullPath, bytes);
-            Object.Destroy(readableTex);
-
-            SummerHeatUncensorPlugin.Logger.Log(LogLevel.Info, $"[TextureDump] Saved: {fullPath}");
         }
     }
 }
