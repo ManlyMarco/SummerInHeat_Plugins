@@ -59,66 +59,60 @@ namespace SiH_Uncensor
         {
             if (!renderer) return;
 
-            var targetLists = new List<Material[]>();
-            if (renderer.sharedMaterials != null) targetLists.Add(renderer.sharedMaterials);
-            if (renderer.materials != null) targetLists.Add(renderer.materials);
+            // ★ sharedMaterials を直接書き換えるとゲーム側のボディカラー・水着跡制御が壊れるため、
+            //   renderer.materials（インスタンス側）のみを対象にする
+            var materials = renderer.materials;
+            if (materials == null) return;
 
-            foreach (var materials in targetLists)
+            foreach (var material in materials)
             {
-                foreach (var material in materials)
+                if (!material) continue;
+                var shaderName = material.shader.name;
+
+                if (shaderName == "Miconisomi/ASE_Miconisomi_VerTex_Moza")
                 {
-                    if (!material) continue;
-                    var shaderName = material.shader.name;
+                    material.shader = ReplacementShader;
+                    hitsShd++;
+                    shaderName = material.shader.name;
+                }
 
-                    if (shaderName == "Miconisomi/ASE_Miconisomi_VerTex_Moza")
+                // ★ 顔（VerColor_Face）は触らず、身体（VerColor_Body）のみ対象にする（タローマン発光防止）
+                var validTarget = shaderName == "Miconisomi/Danmen" || 
+                                  shaderName.StartsWith("Miconisomi/ASE_Miconisomi_VerTex") ||
+                                  shaderName == "Miconisomi/ASE_Miconisomi_VerColor_Body";
+                if (!validTarget) continue;
+
+                // ★ 艶をさらに落としたマット寄り設定
+                if (shaderName == "Miconisomi/ASE_Miconisomi_VerColor_Body")
+                {
+                    if (material.HasProperty("_Spe1"))
+                        material.SetFloat("_Spe1", 250f);
+                    if (material.HasProperty("_RimAlpha"))
+                        material.SetFloat("_RimAlpha", 0.04f);
+                }
+
+                if (material.mainTexture != null)
+                {
+                    var mainTex = GetOrLoadReplacement(material.mainTexture.name);
+                    if (mainTex != null && material.mainTexture != mainTex)
                     {
-                        material.shader = ReplacementShader;
-                        hitsShd++;
-                        shaderName = material.shader.name;
+                        material.mainTexture = mainTex;
+                        hitsTex++;
                     }
+                }
 
-                    bool isBodyOrFaceColor = shaderName == "Miconisomi/ASE_Miconisomi_VerColor_Body" ||
-                                             shaderName == "Miconisomi/ASE_Miconisomi_VerColor_Face";
-
-                    var validTarget = shaderName == "Miconisomi/Danmen" || 
-                                      shaderName.StartsWith("Miconisomi/ASE_Miconisomi_VerTex") ||
-                                      isBodyOrFaceColor;
-                    if (!validTarget) continue;
-
-                    // ★ BD01 / FC01（Instance含む）の艶をさらに抑えて統一（マット寄りの自然な肌質）
-                    if (isBodyOrFaceColor)
+                // ★ 元の _ColorLayer にテクスチャが割り当てられている場合のみ、同名ファイルで差し替える
+                //   （無条件の強制上書きをやめて、ボディカラーと水着跡の動作を維持）
+                if (material.HasProperty("_ColorLayer"))
+                {
+                    var colorLayer = material.GetTexture("_ColorLayer");
+                    if (colorLayer != null)
                     {
-                        if (material.HasProperty("_Spe1"))
-                            material.SetFloat("_Spe1", 130f);
-                        if (material.HasProperty("_RimAlpha"))
-                            material.SetFloat("_RimAlpha", 0.12f);
-                    }
-
-                    if (material.mainTexture != null)
-                    {
-                        var mainTex = GetOrLoadReplacement(material.mainTexture.name);
-                        if (mainTex != null && material.mainTexture != mainTex)
+                        var customColorLayer = GetOrLoadReplacement(colorLayer.name);
+                        if (customColorLayer != null && colorLayer != customColorLayer)
                         {
-                            material.mainTexture = mainTex;
+                            material.SetTexture("_ColorLayer", customColorLayer);
                             hitsTex++;
-                        }
-                    }
-
-                    if (material.HasProperty("_ColorLayer"))
-                    {
-                        var colorLayer = material.GetTexture("_ColorLayer");
-                        string targetTexName = (material.name.StartsWith("BD01") || material.name.StartsWith("FC01"))
-                            ? "BD00_RGBA"
-                            : (colorLayer != null ? colorLayer.name : null);
-
-                        if (!string.IsNullOrEmpty(targetTexName))
-                        {
-                            var customColorLayer = GetOrLoadReplacement(targetTexName);
-                            if (customColorLayer != null && colorLayer != customColorLayer)
-                            {
-                                material.SetTexture("_ColorLayer", customColorLayer);
-                                hitsTex++;
-                            }
                         }
                     }
                 }
