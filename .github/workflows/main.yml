@@ -26,7 +26,7 @@ jobs:
     - name: Publicize Assembly-CSharp
       run: |
         if (Test-Path "lib-stripped-publicized/Assembly-CSharp.dll") {
-          assembly-publicizer "lib-stripped-publicized/Assembly-CSharp.dll" -o "lib-stripped-publicized/Assembly-CSharp.dll" --force
+          assembly-publicizer "lib-stripped-publicized/Assembly-CSharp.dll" -o "lib-stripped-publicized/Assembly-CSharp.dll" -f
         }
 
     - name: Build project
@@ -36,4 +36,3 @@ jobs:
       uses: actions/upload-artifact@v4
       with:
         name: SiH_Uncensor_Build
-        path: bin/Uncensor/
