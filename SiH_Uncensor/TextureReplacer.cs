@@ -46,15 +46,18 @@ namespace SiH_Uncensor
             SummerHeatUncensorPlugin.Logger.Log(LogLevel.Info, $"[SiH_Uncensor] Looking for replacements in: {_imagesPath} (Found {files.Length} files)");
         }
 
-        public static void ReplaceMaterialsAndTextures(Renderer[] renderers)
+        public static void ReplaceMaterialsAndTextures(IEnumerable<Renderer> renderers)
         {
-            int hitsShd = 0, hitsTex = 0;
+            int hitsShd = 0, hitsTex = 0, count = 0;
 
             foreach (var renderer in renderers)
+            {
+                count++;
                 ReplaceMaterialsAndTextures(renderer, ref hitsShd, ref hitsTex);
+            }
 
             if (hitsShd > 0 || hitsTex > 0)
-                SummerHeatUncensorPlugin.Logger.Log(LogLevel.Info, $"[SiH_Uncensor] Replaced {hitsShd} shaders and {hitsTex} textures in {renderers.Length} renderers");
+                SummerHeatUncensorPlugin.Logger.Log(LogLevel.Info, $"[SiH_Uncensor] Replaced {hitsShd} shaders and {hitsTex} textures in {count} renderers");
         }
 
         private static void ReplaceMaterialsAndTextures(Renderer renderer, ref int hitsShd, ref int hitsTex)
@@ -123,7 +126,7 @@ namespace SiH_Uncensor
 
         private static void DumpShaderProperties(Material mat)
         {
-            string[] candidates = {
+            var candidates = new List<string> {
                 "_Spe1", "_Spe2", "_SpeAlpha", "_SpePower", "_SpeColor", "_Specular", "_SpecColor",
                 "_Gloss", "_Glossiness", "_Smoothness", "_Metallic",
                 "_RimAlpha", "_RimPower", "_RimColor", "_RimLight",
@@ -157,3 +160,4 @@ namespace SiH_Uncensor
             return replacement;
         }
     }
+}
