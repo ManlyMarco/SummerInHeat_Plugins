@@ -44,21 +44,46 @@ namespace SiH_Uncensor
             SummerHeatUncensorPlugin.Logger.Log(LogLevel.Info, $"[SiH_Uncensor] Looking for replacements in: {_imagesPath} (Found {files.Length} files)");
         }
 
-        public static void ReplaceMaterialsAndTextures(IEnumerable<Renderer> renderers)
+        /// <summary>
+        /// スライダー値(0.0〜1.0)に応じて、0=極低光沢マット 〜 1=200相当の艶々(オイル光沢) まで連続変化させる
+        /// </summary>
+        public static void ApplyBodyGloss(Material material, float slider01)
+        {
+            if (!material || material.shader == null) return;
+            if (material.shader.name != "Miconisomi/ASE_Miconisomi_VerColor_Body") return;
+
+            // 念のため 0〜2.0 まで許容（他MODでスライダー上限を200に拡張している場合にも対応）
+            float t = Mathf.Clamp(slider01, 0f, 2f);
+            // 前半(0〜0.5)はセミマット域を細かく調整でき、後半(0.5〜1.0)で200相当の艶々まで一気に伸びるカーブ
+            float curve = Mathf.Pow(t, 1.6f);
+
+            float spe1 = Mathf.Lerp(1500f, 120f, curve);
+            float spe2 = Mathf.Lerp(65f, 3.5f, curve);
+            float rimAlpha = Mathf.Lerp(0.08f, 0.95f, curve);
+
+            if (material.HasProperty("_Spe1"))
+                material.SetFloat("_Spe1", spe1);
+            if (material.HasProperty("_Spe2"))
+                material.SetFloat("_Spe2", spe2);
+            if (material.HasProperty("_RimAlpha"))
+                material.SetFloat("_RimAlpha", rimAlpha);
+        }
+
+        public static void ReplaceMaterialsAndTextures(IEnumerable<Renderer> renderers, float glossSlider = 0f)
         {
             int hitsShd = 0, hitsTex = 0, count = 0;
 
             foreach (var renderer in renderers)
             {
                 count++;
-                ReplaceMaterialsAndTextures(renderer, ref hitsShd, ref hitsTex);
+                ReplaceMaterialsAndTextures(renderer, glossSlider, ref hitsShd, ref hitsTex);
             }
 
             if (hitsShd > 0 || hitsTex > 0)
                 SummerHeatUncensorPlugin.Logger.Log(LogLevel.Info, $"[SiH_Uncensor] Replaced {hitsShd} shaders and {hitsTex} textures in {count} renderers");
         }
 
-        private static void ReplaceMaterialsAndTextures(Renderer renderer, ref int hitsShd, ref int hitsTex)
+        private static void ReplaceMaterialsAndTextures(Renderer renderer, float glossSlider, ref int hitsShd, ref int hitsTex)
         {
             if (!renderer) return;
 
@@ -82,15 +107,9 @@ namespace SiH_Uncensor
                                   shaderName == "Miconisomi/ASE_Miconisomi_VerColor_Body";
                 if (!validTarget) continue;
 
-                // ★ セミマット肌（完全マットとしっとりの中間）バランス調整
                 if (shaderName == "Miconisomi/ASE_Miconisomi_VerColor_Body")
                 {
-                    if (material.HasProperty("_Spe1"))
-                        material.SetFloat("_Spe1", 800f);
-                    if (material.HasProperty("_Spe2"))
-                        material.SetFloat("_Spe2", 28f);
-                    if (material.HasProperty("_RimAlpha"))
-                        material.SetFloat("_RimAlpha", 0.22f);
+                    ApplyBodyGloss(material, glossSlider);
                 }
 
                 if (material.mainTexture != null)
