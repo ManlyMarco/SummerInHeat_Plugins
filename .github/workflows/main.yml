@@ -1,0 +1,39 @@
+name: Build Plugin
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: |
+          6.0.x
+          8.0.x
+
+    - name: Install AssemblyPublicizer
+      run: dotnet tool install -g BepInEx.AssemblyPublicizer.Cli
+
+    - name: Publicize Assembly-CSharp
+      run: |
+        if (Test-Path "lib-stripped-publicized/Assembly-CSharp.dll") {
+          assembly-publicizer "lib-stripped-publicized/Assembly-CSharp.dll" -o "lib-stripped-publicized/Assembly-CSharp.dll" -f
+        }
+
+    - name: Build project
+      run: dotnet build SiH_Uncensor/SiH_Uncensor.csproj -c Release
+
+    - name: Upload built DLL
+      uses: actions/upload-artifact@v4
+      with:
+        name: SiH_Uncensor_Build
+        path: bin/Uncensor/

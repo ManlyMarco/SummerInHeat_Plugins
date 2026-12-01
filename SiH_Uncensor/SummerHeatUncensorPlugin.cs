@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection.Emit;
@@ -30,7 +30,6 @@ namespace SiH_Uncensor
 
             _enableOnStart = Config.Bind("General", "Enable uncensor on game start", true, "Change the 'Mosaic type' setting to OFF on every game start. Disable if you'd like to use a mosaic censor all the time.").Value;
 
-
             TextureReplacer.ReloadReplacementImages(Info.Location);
 
             Harmony.CreateAndPatchAll(typeof(Hooks));
@@ -48,7 +47,7 @@ namespace SiH_Uncensor
             }
 
             #region Mosaic on/off
-            
+
             /// <summary>
             /// Replacing guy's textures and materials
             /// </summary>
@@ -93,8 +92,6 @@ namespace SiH_Uncensor
             [HarmonyPatch(typeof(CustomDataInputCustomManager), nameof(CustomDataInputCustomManager.UpdateMaterialID))]
             private static bool UpdateMaterialID_Override(CustomDataInputCustomManager __instance, string[] MeshNames, int ID, AssetBundleSystem ___AssetBundleSystem)
             {
-                TextureReplacer.ReplaceMaterialsAndTextures(__instance.RootBone.GetComponentsInChildren<Renderer>(true));
-
                 foreach (Transform child in __instance.RootBone)
                 {
                     if (!MeshNames.Contains(child.name)) continue;
@@ -111,7 +108,54 @@ namespace SiH_Uncensor
                         renderer.sharedMaterials = ___AssetBundleSystem.GetMaterial(mpd.MatsNameList[ID].Mats);
                 }
 
+                TextureReplacer.ReplaceMaterialsAndTextures(__instance.RootBone.GetComponentsInChildren<Renderer>(true), __instance.BodySleGla);
+
                 return false;
+            }
+
+            /// <summary>
+            /// 裸切り替え・衣装更新（UpdateMeshShow）の後にも太もも(SX00_01_leg)等へ確実に再適用する
+            /// </summary>
+            [HarmonyPostfix]
+            [HarmonyWrapSafe]
+            [HarmonyPatch(typeof(CustomDataInputCustomManager), nameof(CustomDataInputCustomManager.UpdateMeshShow))]
+            private static void UpdateMeshShow_Postfix(CustomDataInputCustomManager __instance)
+            {
+                if (__instance != null && __instance.RootBone != null)
+                {
+                    TextureReplacer.ReplaceMaterialsAndTextures(__instance.RootBone.GetComponentsInChildren<Renderer>(true), __instance.BodySleGla);
+                }
+            }
+
+            /// <summary>
+            /// 「肌の光沢スライダー」操作時（UpdataBodySpecular）に、低い艶をベースとしたカーブへ即時反映する
+            /// </summary>
+            [HarmonyPostfix]
+            [HarmonyWrapSafe]
+            [HarmonyPatch(typeof(CustomDataInputCustomManager), nameof(CustomDataInputCustomManager.UpdataBodySpecular))]
+            private static void UpdataBodySpecular_Postfix(CustomDataInputCustomManager __instance)
+            {
+                if (__instance == null) return;
+
+                if (__instance.MatBodyList != null)
+                {
+                    foreach (var mat in __instance.MatBodyList)
+                    {
+                        TextureReplacer.ApplyBodyGloss(mat, __instance.BodySleGla);
+                    }
+                }
+
+                if (__instance.RootBone != null)
+                {
+                    foreach (var renderer in __instance.RootBone.GetComponentsInChildren<Renderer>(true))
+                    {
+                        if (!renderer || renderer.sharedMaterials == null) continue;
+                        foreach (var mat in renderer.sharedMaterials)
+                        {
+                            TextureReplacer.ApplyBodyGloss(mat, __instance.BodySleGla);
+                        }
+                    }
+                }
             }
 
             private static void UpdateXrayMosaicState(Camera ___DanmenCamera)
@@ -124,7 +168,6 @@ namespace SiH_Uncensor
                 {
                     if (child.name.Contains("moza"))
                         child.gameObject.SetActive(mosaicEnabled);
-
                 }
 
                 TextureReplacer.ReplaceMaterialsAndTextures(xrayWindow.GetComponentsInChildren<Renderer>(true));
@@ -185,6 +228,7 @@ namespace SiH_Uncensor
                                                             CodeInstruction.Call(typeof(Hooks), nameof(MosaicSettingHelper)))
                                                     .Instructions();
             }
+
             private static void MosaicSettingHelper(string text)
             {
                 if (text == NoMosaicStr)
