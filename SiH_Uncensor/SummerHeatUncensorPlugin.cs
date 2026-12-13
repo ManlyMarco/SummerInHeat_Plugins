@@ -1,8 +1,9 @@
-﻿using System.Collections;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection.Emit;
 using BepInEx;
+using BepInEx.Configuration;
 using BepInEx.Logging;
 using HarmonyLib;
 using UnityEngine;
@@ -21,6 +22,7 @@ namespace SiH_Uncensor
         private const string NoMosaicStr = "OFF";
 
         internal static new ManualLogSource Logger;
+        internal static ConfigEntry<int> GlossReductionStrength;
 
         private static bool _enableOnStart;
 
@@ -30,11 +32,32 @@ namespace SiH_Uncensor
 
             _enableOnStart = Config.Bind("General", "Enable uncensor on game start", true, "Change the 'Mosaic type' setting to OFF on every game start. Disable if you'd like to use a mosaic censor all the time.").Value;
 
+            // Default is 0% (disabled / vanilla behavior). Adjustable from 1% to 100% for custom gloss reduction.
+            // デフォルトは 0%（無効＝バニラ挙動）。1〜100% で艶抑制の強さをカスタマイズ可能。
+            GlossReductionStrength = Config.Bind(
+                "General",
+                "Body gloss reduction strength",
+                0,
+                new ConfigDescription(
+                    "Reduces harsh body gloss/specular highlights (0% = disabled / vanilla behavior, 100% = full custom gloss curve). / 肌の強い艶・ハイライトを抑えます（0% = 無効・バニラ挙動、100% = カスタム艶カーブ最大適用）。",
+                    new AcceptableValueRange<int>(0, 100)));
+
+            // Immediately reapply body specular settings when the config value changes at runtime.
+            // 設定値が実行時に変更された際、即座に身体のスペキュラ設定を再適用する。
+            GlossReductionStrength.SettingChanged += (sender, args) =>
+            {
+                foreach (var mgr in FindObjectsOfType<CustomDataInputCustomManager>())
+                {
+                    if (mgr != null)
+                        mgr.UpdataBodySpecular(mgr.BodySleGla);
+                }
+            };
 
             TextureReplacer.ReloadReplacementImages(Info.Location);
 
             Harmony.CreateAndPatchAll(typeof(Hooks));
         }
+
 
         private static class Hooks
         {
@@ -48,7 +71,7 @@ namespace SiH_Uncensor
             }
 
             #region Mosaic on/off
-            
+
             /// <summary>
             /// Replacing guy's textures and materials
             /// </summary>
@@ -84,7 +107,6 @@ namespace SiH_Uncensor
                 var renderer = ___RendeCheck ? (Renderer)__instance.GetComponent<SkinnedMeshRenderer>() : __instance.GetComponent<MeshRenderer>();
                 renderer.enabled = !isDecensor;
             }
-
             /// <summary>
             /// The actual mosaic disabling for girls happens here (for some reason heir controller uses a different way of handling it)
             /// </summary>
@@ -93,8 +115,6 @@ namespace SiH_Uncensor
             [HarmonyPatch(typeof(CustomDataInputCustomManager), nameof(CustomDataInputCustomManager.UpdateMaterialID))]
             private static bool UpdateMaterialID_Override(CustomDataInputCustomManager __instance, string[] MeshNames, int ID, AssetBundleSystem ___AssetBundleSystem)
             {
-                TextureReplacer.ReplaceMaterialsAndTextures(__instance.RootBone.GetComponentsInChildren<Renderer>(true));
-
                 foreach (Transform child in __instance.RootBone)
                 {
                     if (!MeshNames.Contains(child.name)) continue;
@@ -111,7 +131,58 @@ namespace SiH_Uncensor
                         renderer.sharedMaterials = ___AssetBundleSystem.GetMaterial(mpd.MatsNameList[ID].Mats);
                 }
 
+                // Apply texture replacements and optional gloss adjustments after materials are assigned.
+                // マテリアル割り当て完了後にテクスチャ差し替えとオプションの艶調整を適用する。
+                TextureReplacer.ReplaceMaterialsAndTextures(__instance.RootBone.GetComponentsInChildren<Renderer>(true), __instance.BodySleGla);
+
                 return false;
+            }
+
+            /// <summary>
+            /// Reapply textures and gloss settings after mesh visibility / outfit updates (e.g. leg parts like SX00_01_leg).
+            /// 裸切り替え・衣装更新（UpdateMeshShow）の後にも脚パーツ（SX00_01_leg 等）へ確実に再適用する。
+            /// </summary>
+            [HarmonyPostfix]
+            [HarmonyWrapSafe]
+            [HarmonyPatch(typeof(CustomDataInputCustomManager), nameof(CustomDataInputCustomManager.UpdateMeshShow))]
+            private static void UpdateMeshShow_Postfix(CustomDataInputCustomManager __instance)
+            {
+                if (__instance != null && __instance.RootBone != null)
+                {
+                    TextureReplacer.ReplaceMaterialsAndTextures(__instance.RootBone.GetComponentsInChildren<Renderer>(true), __instance.BodySleGla);
+                }
+            }
+
+            /// <summary>
+            /// Apply custom gloss curve when the in-game body gloss slider (UpdataBodySpecular) is updated.
+            /// ゲーム内の「肌の光沢スライダー」操作時（UpdataBodySpecular）に、カスタム光沢カーブを反映する。
+            /// </summary>
+            [HarmonyPostfix]
+            [HarmonyWrapSafe]
+            [HarmonyPatch(typeof(CustomDataInputCustomManager), nameof(CustomDataInputCustomManager.UpdataBodySpecular))]
+            private static void UpdataBodySpecular_Postfix(CustomDataInputCustomManager __instance)
+            {
+                if (__instance == null) return;
+
+                if (__instance.MatBodyList != null)
+                {
+                    foreach (var mat in __instance.MatBodyList)
+                    {
+                        TextureReplacer.ApplyBodyGloss(mat, __instance.BodySleGla);
+                    }
+                }
+
+                if (__instance.RootBone != null)
+                {
+                    foreach (var renderer in __instance.RootBone.GetComponentsInChildren<Renderer>(true))
+                    {
+                        if (!renderer || renderer.sharedMaterials == null) continue;
+                        foreach (var mat in renderer.sharedMaterials)
+                        {
+                            TextureReplacer.ApplyBodyGloss(mat, __instance.BodySleGla);
+                        }
+                    }
+                }
             }
 
             private static void UpdateXrayMosaicState(Camera ___DanmenCamera)
@@ -124,7 +195,6 @@ namespace SiH_Uncensor
                 {
                     if (child.name.Contains("moza"))
                         child.gameObject.SetActive(mosaicEnabled);
-
                 }
 
                 TextureReplacer.ReplaceMaterialsAndTextures(xrayWindow.GetComponentsInChildren<Renderer>(true));
@@ -185,6 +255,7 @@ namespace SiH_Uncensor
                                                             CodeInstruction.Call(typeof(Hooks), nameof(MosaicSettingHelper)))
                                                     .Instructions();
             }
+
             private static void MosaicSettingHelper(string text)
             {
                 if (text == NoMosaicStr)
